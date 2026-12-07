@@ -331,7 +331,7 @@ AUDIO_SAVE_NODES = {
 def _apply_video_decoder(prompt: dict, decoder: str) -> dict:
     """video_decoder 指定時だけ、動画の VAEDecode を LightVAE のデコーダに差し替える。
     エンコード（先頭/末尾フレームの取り込み）は元の video_vae のまま。"""
-    if not decoder:
+    if not decoder or prompt.get("decode_video", {}).get("class_type") == "DWD Decode":   # pi-H3 は VAE で画素にしない
         return prompt
     prompt["video_decoder"] = {
         "class_type": "LightVAELoader",
@@ -357,7 +357,17 @@ def _sampler_tail(prompt: dict, cond_node: str, steps: int, seed: int,
     model_node = "unet"
     # lora 指定時だけ LoraLoaderModelOnly を最初に挟む（蒸留 LoRA で少ステップ化する用途）。
     # 未指定ならノード自体を入れない＝従来と同一グラフ。
-    if lora:
+    # pi-H3（Lakonik/pi-H3・MiniMax H3 の 2/4 step アダプタ。2026-12-07 GB10 で検証）: lora 名が pi_h3_ で始まれば
+    # ComfyUI-piFlow の LakonLab アダプタとして読み、pi-Flow のスケジュールで回し、DWD（VAE を通さず最後のステップで画素を出す）で動画にする。
+    # steps はアダプタに合わせて呼び出し側が 2 か 4 を渡す。要: ComfyUI v0.46+・custom_nodes/ComfyUI-piFlow
+    pih3 = bool(lora and lora["name"].startswith("pi_h3_"))
+    if pih3:
+        prompt["lora"] = {
+            "class_type": "Load LakonLab Adapter",
+            "inputs": {"model": ["unet", 0], "adapter_name": lora["name"], "adapter_strength": lora["strength"]},
+        }
+        model_node = "lora"
+    elif lora:
         prompt["lora"] = {
             "class_type": "LoraLoaderModelOnly",
             "inputs": {"model": ["unet", 0], "lora_name": lora["name"],
@@ -405,6 +415,9 @@ def _sampler_tail(prompt: dict, cond_node: str, steps: int, seed: int,
         "class_type": "BasicScheduler",
         "inputs": {"model": [model_node, 0], "scheduler": scheduler,
                    "steps": steps, "denoise": 1.0},
+    } if not pih3 else {
+        "class_type": "pi-Flow Scheduler",
+        "inputs": {"model": [model_node, 0], "steps": steps, "min_raw_t": 0.0, "max_raw_t": 1.0, "final_step_size_scale": 0.5},
     }
     prompt["sample"] = {
         "class_type": "SamplerCustomAdvanced",
@@ -419,7 +432,7 @@ def _sampler_tail(prompt: dict, cond_node: str, steps: int, seed: int,
     prompt["decode_video"] = {
         "class_type": "VAEDecode",
         "inputs": {"samples": ["sample", 0], "vae": ["video_vae", 0]},
-    }
+    } if not pih3 else {"class_type": "DWD Decode", "inputs": {"samples": ["sample", 0]}}
     video_inputs = {"images": ["decode_video", 0], "fps": float(FPS)}
     if audio or audio_format:
         prompt["decode_audio"] = {
