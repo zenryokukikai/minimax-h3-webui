@@ -518,3 +518,13 @@ API 形式に展開したものが `workflows.py` です。ノード入力名は
 このリポジトリのコードは MIT ライセンスです。**モデルの重みは対象外**で、
 [MiniMax-H3 のライセンス](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE)
 に従ってください。
+
+
+## pi-H3（2 / 4 ステップ・DWD）
+
+[Lakonik/pi-H3](https://huggingface.co/Lakonik/pi-H3) のアダプタを `lora` に指定すると（ファイル名が `pi_h3_` で始まるもの）、
+LakonLab アダプタとして読み込み、pi-Flow のスケジュールと DWD（VAE デコードを使わず画素を直接出す）で作ります。
+`steps` はアダプタに合わせて 2 か 4 を指定してください。
+
+- 必要なもの: ComfyUI v0.46 以降、`custom_nodes/ComfyUI-piFlow`、`models/loras/pi_h3_1_5_{2,4}step_dwd_adapter_int8_convrot.safetensors`
+- GB10（DGX Spark）での実測（864×480・107 フレーム・最初の画像を指定・NVFP4 の本体）: 4 step Turbo LoRA 50 秒 → pi-H3 4 step 28 秒 / 2 step 15 秒
